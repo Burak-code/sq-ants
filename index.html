@@ -34,6 +34,12 @@ input,textarea{user-select:text}
 .code-rain{position:fixed;z-index:120;pointer-events:auto;font-family:'JetBrains Mono',monospace;font-size:11px;color:#4ade80;background:rgba(0,0,0,.55);padding:4px 8px;border-radius:4px;border:1px solid #166534;cursor:pointer;transition:opacity .4s;user-select:none}
 .code-particle{position:fixed;z-index:121;pointer-events:none;font-family:monospace;font-size:10px;color:#4ade80}
 #start-anim{position:fixed;inset:0;z-index:200;background:#000;display:none}
+.joy-zone{touch-action:none;-webkit-user-select:none;user-select:none}
+.joy-base{width:96px;height:96px;border-radius:50%;background:rgba(255,255,255,0.08);border:2px solid rgba(255,255,255,0.25);position:relative;margin:0 auto}
+.joy-stick{width:42px;height:42px;border-radius:50%;background:rgba(255,255,255,0.45);border:2px solid rgba(255,255,255,0.7);position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);pointer-events:none;box-shadow:0 2px 8px rgba(0,0,0,0.4)}
+#mobile-joysticks{display:none;position:fixed;bottom:0;left:0;right:0;z-index:35;padding:8px 12px 20px;background:linear-gradient(transparent,rgba(0,0,0,0.8));gap:6px;justify-content:space-around;align-items:flex-end}
+#mobile-joysticks.show{display:flex}
+.joy-label{text-align:center;font-size:10px;font-weight:700;margin-bottom:4px;opacity:0.9}
 </style>
 </head>
 <body class="min-h-screen bg-slate-950 text-white overflow-x-hidden">
@@ -185,6 +191,14 @@ input,textarea{user-select:text}
       <h2 class="font-bold text-xl">⚙️ Ayarlar</h2>
       <button onclick="hidePanels()" class="px-3 py-1 bg-slate-800 rounded-lg text-sm">Kapat</button>
     </div>
+    <h3 class="font-bold text-pink-400 mb-2">Kontrol Modu</h3>
+    <div class="bg-slate-900 rounded-xl p-4 border border-slate-800 mb-4">
+      <div class="flex gap-2 mb-2">
+        <button id="ctrl-pc" onclick="setControlMode('pc')" class="flex-1 py-2.5 rounded-xl font-bold text-sm bg-emerald-600">💻 PC (Klavye)</button>
+        <button id="ctrl-mobile" onclick="setControlMode('mobile')" class="flex-1 py-2.5 rounded-xl font-bold text-sm bg-slate-700">📱 Mobil (Joystick)</button>
+      </div>
+      <p class="text-[10px] text-slate-500">Mobilde oyun sırasında ekranın altında joystick çıkar. 1-3 oyuncu için 1-3 joystick.</p>
+    </div>
     <h3 class="font-bold text-pink-400 mb-2">Ses</h3>
     <div class="bg-slate-900 rounded-xl p-4 border border-slate-800 mb-4 space-y-3">
       <label class="flex items-center justify-between text-sm">
@@ -318,6 +332,8 @@ input,textarea{user-select:text}
     </div>
   </div>
   <button onclick="showLeaveModal()" class="fixed bottom-4 left-4 z-30 px-4 py-2.5 bg-red-700 hover:bg-red-600 rounded-xl font-bold text-sm shadow-lg">✕ AYRIL</button>
+  <!-- Mobile joysticks -->
+  <div id="mobile-joysticks"></div>
 </div>
 
 <script>
@@ -343,7 +359,8 @@ function loadProfile(){
     musicOn: localStorage.getItem('asg_music')!=='0',
     musicVol: parseInt(localStorage.getItem('asg_musicVol')||'40',10),
     sfxOn: localStorage.getItem('asg_sfx')!=='0',
-    codeRain: localStorage.getItem('asg_coderain')==='1'
+    codeRain: localStorage.getItem('asg_coderain')==='1',
+    controlMode: localStorage.getItem('asg_control') || ( /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent) ? 'mobile' : 'pc' )
   };
 }
 let myProfile=loadProfile();
@@ -364,6 +381,7 @@ function saveProfileData(){
   localStorage.setItem('asg_musicVol', String(myProfile.musicVol));
   localStorage.setItem('asg_sfx', myProfile.sfxOn?'1':'0');
   localStorage.setItem('asg_coderain', myProfile.codeRain?'1':'0');
+  localStorage.setItem('asg_control', myProfile.controlMode || 'pc');
 }
 function starsGivenTotal(){return Object.values(myProfile.starsGiven).reduce((a,b)=>a+b,0);}
 function starsLeft(){return MAX_STARS-starsGivenTotal();}
@@ -633,6 +651,7 @@ function showPanel(name){
     document.getElementById('set-music-vol').value=myProfile.musicVol;
     document.getElementById('set-sfx').checked=myProfile.sfxOn; sfxEnabled=myProfile.sfxOn;
     document.getElementById('set-coderain').checked=myProfile.codeRain;
+    updateControlModeUI();
     renderKeybinds(); document.getElementById('panel-settings').classList.remove('hidden');
   } else if(name==='profile'){
     document.getElementById('edit-name').value=myProfile.name;
@@ -830,7 +849,7 @@ function leaveRoom(forced=false){
   document.getElementById('lobby-overlay').classList.add('hidden');
   document.getElementById('game-area').classList.add('hidden');
   document.getElementById('main-menu').classList.remove('hidden');
-  isGameRunning=false; stopMusic();
+  isGameRunning=false; stopMusic(); hideJoysticks();
 }
 
 /* Chat */
@@ -910,7 +929,7 @@ function setDmReply(m){ dmReplyTo=m; document.getElementById('dm-reply-bar').cla
 function cancelDmReply(){ dmReplyTo=null; document.getElementById('dm-reply-bar').classList.add('hidden'); }
 
 function showLeaveModal(){ document.getElementById('leave-modal').classList.remove('hidden'); }
-function confirmLeave(){ document.getElementById('leave-modal').classList.add('hidden'); isGameRunning=false; if(timerInterval) clearInterval(timerInterval); stopMusic(); if(gameMode==='multi') leaveRoom(); else { document.getElementById('game-area').classList.add('hidden'); document.getElementById('main-menu').classList.remove('hidden'); } }
+function confirmLeave(){ document.getElementById('leave-modal').classList.add('hidden'); isGameRunning=false; if(timerInterval) clearInterval(timerInterval); stopMusic(); hideJoysticks(); if(gameMode==='multi') leaveRoom(); else { document.getElementById('game-area').classList.add('hidden'); document.getElementById('main-menu').classList.remove('hidden'); } }
 
 /* GAME CORE (abbreviated stages - same logic) */
 const canvas=document.getElementById('gameCanvas'); const ctx=canvas.getContext('2d'); canvas.width=1280; canvas.height=720;
@@ -920,6 +939,123 @@ window.addEventListener('keydown',e=>{ if(e.target.tagName==='INPUT'||e.target.t
 window.addEventListener('keyup',e=>{ if(e.target.tagName==='INPUT'||e.target.tagName==='TEXTAREA')return; keys[e.key]=false; keyReleased[e.key]=false; });
 function isKeyPressed(k){ if(!k)return false; return keys[k]||keys[k.toLowerCase()]||keys[k.toUpperCase()]; }
 function isKeyJustPressed(k){ if(!k)return false; for(const v of [k,k.toLowerCase(),k.toUpperCase()]){ if(isKeyPressed(v)&&keyReleased[v]){ keyReleased[v]=false; return true; } } return false; }
+
+/* ===== MOBILE JOYSTICKS ===== */
+const joyState = {}; // index -> {dx, dy, justUp, justDown, justRight, active}
+function setControlMode(mode){
+  myProfile.controlMode = mode;
+  saveProfileData();
+  updateControlModeUI();
+}
+function updateControlModeUI(){
+  const isMob = myProfile.controlMode === 'mobile';
+  const pc = document.getElementById('ctrl-pc');
+  const mob = document.getElementById('ctrl-mobile');
+  if(pc) pc.className = 'flex-1 py-2.5 rounded-xl font-bold text-sm ' + (!isMob ? 'bg-emerald-600' : 'bg-slate-700');
+  if(mob) mob.className = 'flex-1 py-2.5 rounded-xl font-bold text-sm ' + (isMob ? 'bg-pink-600' : 'bg-slate-700');
+}
+function showJoysticks(count){
+  const wrap = document.getElementById('mobile-joysticks');
+  if(!wrap) return;
+  if(myProfile.controlMode !== 'mobile' || count < 1){
+    wrap.classList.remove('show');
+    wrap.innerHTML = '';
+    return;
+  }
+  const colors = ['#ef4444','#10b981','#3b82f6'];
+  const labels = ['1. Oyuncu','2. Oyuncu','3. Oyuncu'];
+  wrap.innerHTML = '';
+  for(let i=0;i<count;i++){
+    joyState[i] = {dx:0, dy:0, justUp:false, justDown:false, justRight:false, active:false, lastDir:null};
+    const zone = document.createElement('div');
+    zone.className = 'joy-zone flex-1 max-w-[120px]';
+    zone.innerHTML = `<div class="joy-label" style="color:${colors[i]}">${labels[i]}</div>
+      <div class="joy-base" data-joy="${i}"><div class="joy-stick" id="joy-stick-${i}"></div></div>`;
+    wrap.appendChild(zone);
+    setupJoystick(zone.querySelector('.joy-base'), i);
+  }
+  wrap.classList.add('show');
+}
+function hideJoysticks(){
+  const wrap = document.getElementById('mobile-joysticks');
+  if(wrap){ wrap.classList.remove('show'); wrap.innerHTML = ''; }
+  Object.keys(joyState).forEach(k => delete joyState[k]);
+}
+function setupJoystick(base, idx){
+  const stick = base.querySelector('.joy-stick');
+  const maxR = 32;
+  let tracking = false;
+  function setStick(dx, dy){
+    const len = Math.hypot(dx, dy) || 1;
+    const clamped = Math.min(len, maxR);
+    const nx = (dx / len) * clamped;
+    const ny = (dy / len) * clamped;
+    stick.style.transform = `translate(calc(-50% + ${nx}px), calc(-50% + ${ny}px))`;
+    const dead = 10;
+    const state = joyState[idx] || (joyState[idx] = {});
+    const prevUp = state.dx !== undefined && state.dy < -dead;
+    const prevDown = state.dx !== undefined && state.dy > dead;
+    const prevRight = state.dx !== undefined && state.dx > dead;
+    state.dx = nx;
+    state.dy = ny;
+    state.active = clamped > dead;
+    // edge-trigger for just*
+    const nowUp = state.dy < -dead;
+    const nowDown = state.dy > dead;
+    const nowRight = state.dx > dead;
+    state.justUp = nowUp && !prevUp;
+    state.justDown = nowDown && !prevDown;
+    state.justRight = nowRight && !prevRight;
+  }
+  function onStart(clientX, clientY){
+    tracking = true;
+    const rect = base.getBoundingClientRect();
+    const cx = rect.left + rect.width/2;
+    const cy = rect.top + rect.height/2;
+    setStick(clientX - cx, clientY - cy);
+  }
+  function onMove(clientX, clientY){
+    if(!tracking) return;
+    const rect = base.getBoundingClientRect();
+    const cx = rect.left + rect.width/2;
+    const cy = rect.top + rect.height/2;
+    setStick(clientX - cx, clientY - cy);
+  }
+  function onEnd(){
+    tracking = false;
+    stick.style.transform = 'translate(-50%, -50%)';
+    if(joyState[idx]){
+      joyState[idx].dx = 0; joyState[idx].dy = 0; joyState[idx].active = false;
+      joyState[idx].justUp = false; joyState[idx].justDown = false; joyState[idx].justRight = false;
+    }
+  }
+  base.addEventListener('touchstart', e => { e.preventDefault(); const t=e.changedTouches[0]; onStart(t.clientX, t.clientY); }, {passive:false});
+  base.addEventListener('touchmove', e => { e.preventDefault(); const t=e.changedTouches[0]; onMove(t.clientX, t.clientY); }, {passive:false});
+  base.addEventListener('touchend', e => { e.preventDefault(); onEnd(); }, {passive:false});
+  base.addEventListener('touchcancel', onEnd);
+  // mouse support for testing
+  base.addEventListener('mousedown', e => { e.preventDefault(); onStart(e.clientX, e.clientY); });
+  window.addEventListener('mousemove', e => { if(tracking) onMove(e.clientX, e.clientY); });
+  window.addEventListener('mouseup', () => { if(tracking) onEnd(); });
+}
+function getJoyInput(playerIndex){
+  const s = joyState[playerIndex];
+  if(!s || !s.active) return {up:false, down:false, left:false, right:false, justUp:false, justDown:false, justRight:false};
+  const dead = 10;
+  return {
+    up: s.dy < -dead,
+    down: s.dy > dead,
+    left: s.dx < -dead,
+    right: s.dx > dead,
+    justUp: !!s.justUp,
+    justDown: !!s.justDown,
+    justRight: !!s.justRight
+  };
+}
+// clear just* flags each frame after read
+function clearJoyJust(){
+  Object.values(joyState).forEach(s => { if(s){ s.justUp=false; s.justDown=false; s.justRight=false; } });
+}
 
 let currentStage=0, stageTimer=45, timerInterval=null, players=[];
 const CHANT_SYLLABLES=[{text:"Mu",pitch:392,duration:18},{text:"gung",pitch:392,duration:18},{text:"hwa",pitch:440,duration:24},{text:" kko",pitch:392,duration:18},{text:"chi ",pitch:523,duration:24},{text:"pi",pitch:493,duration:18},{text:"eot",pitch:440,duration:18},{text:"seum",pitch:392,duration:18},{text:"ni",pitch:392,duration:18},{text:"da!",pitch:329,duration:32}];
@@ -937,13 +1073,14 @@ function startSingle(count){
     document.getElementById('ingame-chat').classList.add('hidden');
     document.getElementById('mode-label').textContent=count+' Oyuncu';
     setupSinglePlayers(count); isGameRunning=true; initStage(0);
+    showJoysticks(myProfile.controlMode==='mobile' ? count : 0);
     if(myProfile.musicOn) startMusic();
   });
 }
 function setupSinglePlayers(count){
   const names=['1. Oyuncu','2. Oyuncu','3. Oyuncu'], cols=['#ef4444','#10b981','#3b82f6'];
   players=[];
-  for(let i=0;i<count;i++){ const ctrl=myProfile.keys['p'+(i+1)]; players.push({id:'local_'+i,isBot:false,isLocal:true,name:names[i],color:cols[i],x:60,y:120+i*90,radius:15,score:0,alive:true,finished:false,controls:{...ctrl},bridgePos:0,marblePower:0,marbleDir:1,marbleLocked:false,botReaction:0,botDelay:0}); }
+  for(let i=0;i<count;i++){ const ctrl=myProfile.keys['p'+(i+1)]; players.push({id:'local_'+i,isBot:false,isLocal:true,joyIndex:i,name:names[i],color:cols[i],x:60,y:120+i*90,radius:15,score:0,alive:true,finished:false,controls:{...ctrl},bridgePos:0,marblePower:0,marbleDir:1,marbleLocked:false,botReaction:0,botDelay:0}); }
   const botCols=['#eab308','#a855f7','#ec4899','#14b8a6','#f97316'];
   for(let i=0;i<5;i++) players.push({id:'bot_'+i,isBot:true,isLocal:false,name:'Bot #'+(i+1),color:botCols[i%5],x:60,y:120+(count+i)*70,radius:14,score:0,alive:true,finished:false,bridgePos:0,marblePower:0,marbleDir:1,marbleLocked:false,botReaction:0,botDelay:Math.random()*30});
   document.getElementById('single-controls').innerHTML=players.filter(p=>!p.isBot).map((p,i)=>`<div class="bg-slate-900/90 p-2 rounded-xl border-l-4 flex justify-between items-center" style="border-color:${p.color}"><div><span class="font-extrabold text-sm" style="color:${p.color}">${p.name}</span> <span class="text-xs text-slate-400"><span class="key-badge">${p.controls.up}</span><span class="key-badge">${p.controls.left}</span><span class="key-badge">${p.controls.down}</span><span class="key-badge">${p.controls.right}</span></span></div><div id="p${i}-score" class="font-black" style="color:${p.color}">0</div></div>`).join('');
@@ -964,15 +1101,23 @@ function beginMultiGame(data){
     document.getElementById('multi-scores').classList.remove('hidden');
     document.getElementById('ingame-chat').classList.remove('hidden');
     document.getElementById('mode-label').textContent=`Oda: ${currentRoom}`;
-    players=data.players.map((p,idx)=>({id:p.id,isBot:false,isLocal:p.id===myProfile.id,name:p.name,avatar:p.avatar,color:p.color,level:p.level||1,starsGot:p.starsGot||0,x:80,y:100+idx*70,radius:15,score:0,alive:true,finished:false,controls:p.id===myProfile.id?{...myProfile.keys.p1}:null,bridgePos:0,marblePower:Math.random()*50,marbleDir:1,marbleLocked:false,botReaction:0,botDelay:0}));
+    players=data.players.map((p,idx)=>({id:p.id,isBot:false,isLocal:p.id===myProfile.id,joyIndex:p.id===myProfile.id?0:undefined,name:p.name,avatar:p.avatar,color:p.color,level:p.level||1,starsGot:p.starsGot||0,x:80,y:100+idx*70,radius:15,score:0,alive:true,finished:false,controls:p.id===myProfile.id?{...myProfile.keys.p1}:null,bridgePos:0,marblePower:Math.random()*50,marbleDir:1,marbleLocked:false,botReaction:0,botDelay:0}));
     if(isHost&&players.length<3){ for(let i=0;i<3-players.length;i++) players.push({id:'bot_'+i,isBot:true,isLocal:false,name:'Bot #'+(100+i),avatar:'🤖',color:COLORS[3+i],x:80,y:100+players.length*70,radius:14,score:0,alive:true,finished:false,bridgePos:0,marblePower:0,marbleDir:1,marbleLocked:false,botReaction:0,botDelay:Math.random()*30}); }
     remoteInputs={}; players.forEach(p=>{ if(!p.isLocal&&!p.isBot) remoteInputs[p.id]={up:0,down:0,left:0,right:0,justUp:0,justDown:0,justRight:0}; });
     isGameRunning=true; initStage(0); updateMultiScores();
+    showJoysticks(myProfile.controlMode==='mobile' ? 1 : 0);
     if(myProfile.musicOn) startMusic();
   });
 }
 function updateMultiScores(){ document.getElementById('multi-score-list').innerHTML=players.map(p=>{ const nc=nameEffectClass(p.starsGot||0); return `<div class="px-2 py-1 rounded-lg bg-slate-900 border border-slate-700 flex items-center gap-1.5 text-xs"><span>${p.avatar||'🐜'}</span><span class="font-bold ${nc}" style="${nc?'':'color:'+p.color}">${p.name}</span><span class="font-mono text-amber-400">${p.score}</span>${!p.alive?'<span class="text-red-400">ELENDİ</span>':''}</div>`; }).join(''); }
-function sendMyInput(){ if(gameMode!=='multi'||isHost||!currentRoom)return; const p=players.find(pl=>pl.isLocal); if(!p||!p.alive)return; publish(`input/${myProfile.id}`,{up:isKeyPressed(p.controls.up),down:isKeyPressed(p.controls.down),left:isKeyPressed(p.controls.left),right:isKeyPressed(p.controls.right),justUp:isKeyJustPressed(p.controls.up),justDown:isKeyJustPressed(p.controls.down),justRight:isKeyJustPressed(p.controls.right)||isKeyJustPressed(p.controls.up)}); }
+function sendMyInput(){
+  if(gameMode!=='multi'||isHost||!currentRoom)return;
+  const p=players.find(pl=>pl.isLocal); if(!p||!p.alive)return;
+  let inp;
+  if(myProfile.controlMode==='mobile') inp = getJoyInput(0);
+  else inp = {up:isKeyPressed(p.controls.up),down:isKeyPressed(p.controls.down),left:isKeyPressed(p.controls.left),right:isKeyPressed(p.controls.right),justUp:isKeyJustPressed(p.controls.up),justDown:isKeyJustPressed(p.controls.down),justRight:isKeyJustPressed(p.controls.right)||isKeyJustPressed(p.controls.up)};
+  publish(`input/${myProfile.id}`, inp);
+}
 function broadcastState(){ if(!isHost||gameMode!=='multi')return; if(Date.now()-lastStateSend<50)return; lastStateSend=Date.now(); publish('state',{stage:currentStage,timer:stageTimer,dollState,chantTextDisplay,chantStep,glassPanels:glassPanels.map(g=>({...g})),players:players.map(p=>({id:p.id,x:p.x,y:p.y,alive:p.alive,finished:p.finished,score:p.score,bridgePos:p.bridgePos,marblePower:p.marblePower,marbleLocked:p.marbleLocked}))}); }
 function applyRemoteState(state){ if(isHost)return; currentStage=state.stage; stageTimer=state.timer; document.getElementById('game-timer').innerText=stageTimer; dollState=state.dollState; chantTextDisplay=state.chantTextDisplay||''; chantStep=state.chantStep||0; if(state.glassPanels) glassPanels=state.glassPanels; const names=["1. KIRMIZI IŞIK","2. DALGONA","3. CAM KÖPRÜ","4. MİSKET","5. KALAMAR"]; if(names[currentStage]) document.getElementById('game-stage-name').innerText=names[currentStage]; state.players.forEach(sp=>{ const local=players.find(p=>p.id===sp.id); if(local){ if(!local.isLocal){local.x=sp.x;local.y=sp.y;} local.alive=sp.alive;local.finished=sp.finished;local.score=sp.score;local.bridgePos=sp.bridgePos;local.marblePower=sp.marblePower;local.marbleLocked=sp.marbleLocked; }}); updateMultiScores(); }
 
@@ -997,7 +1142,16 @@ function drawAnt(x,y,color,radius,angle=0,isDead=false,label="",avatar=null){
   ctx.fillStyle="#fff";ctx.beginPath();ctx.arc(15,-3,2.5,0,Math.PI*2);ctx.arc(15,3,2.5,0,Math.PI*2);ctx.fill(); ctx.restore();
   if(label&&!isDead){ ctx.fillStyle="#fff"; ctx.font="bold 11px Outfit"; ctx.textAlign="center"; ctx.fillText(label,x,y-22); if(avatar){ctx.font="14px serif";ctx.fillText(avatar,x,y-36);} }
 }
-function getInputFor(p){ if(p.isLocal||(gameMode==='single'&&!p.isBot)) return {up:isKeyPressed(p.controls.up),down:isKeyPressed(p.controls.down),left:isKeyPressed(p.controls.left),right:isKeyPressed(p.controls.right),justUp:isKeyJustPressed(p.controls.up),justDown:isKeyJustPressed(p.controls.down),justRight:isKeyJustPressed(p.controls.right)||isKeyJustPressed(p.controls.up)}; if(p.isBot) return null; return remoteInputs[p.id]||{up:0,down:0,left:0,right:0,justUp:0,justDown:0,justRight:0}; }
+function getInputFor(p){
+  if(p.isBot) return null;
+  // Mobile joystick for local human players
+  if(myProfile.controlMode==='mobile' && (p.isLocal || (gameMode==='single' && !p.isBot))){
+    const idx = (typeof p.joyIndex === 'number') ? p.joyIndex : (players.filter(x=>!x.isBot).indexOf(p));
+    if(idx >= 0) return getJoyInput(idx);
+  }
+  if(p.isLocal||(gameMode==='single'&&!p.isBot)) return {up:isKeyPressed(p.controls.up),down:isKeyPressed(p.controls.down),left:isKeyPressed(p.controls.left),right:isKeyPressed(p.controls.right),justUp:isKeyJustPressed(p.controls.up),justDown:isKeyJustPressed(p.controls.down),justRight:isKeyJustPressed(p.controls.right)||isKeyJustPressed(p.controls.up)};
+  return remoteInputs[p.id]||{up:0,down:0,left:0,right:0,justUp:0,justDown:0,justRight:0};
+}
 
 function updateStage0(){
   if(gameMode==='single'||isHost){ if(dollState==="GREEN"){ chantNoteTimer++; const note=CHANT_SYLLABLES[chantStep]; const dur=Math.max(8,Math.round(note.duration*chantSpeedMultiplier)); if(chantNoteTimer>=dur){ chantNoteTimer=0; playSound(note.pitch,'sine',0.15); chantTextDisplay+=note.text; chantStep++; if(chantStep>=CHANT_SYLLABLES.length){ dollState="RED"; playSound(200,'sawtooth',0.35); redTimer=0; redDuration=80+Math.floor(Math.random()*50); players.forEach(p=>{if(p.isBot)p.botReaction=Math.floor(Math.random()*12)+4;}); } } } else if(dollState==="RED"){ redTimer++; if(redTimer>=redDuration){ dollState="GREEN"; chantStep=0; chantNoteTimer=0; chantTextDisplay=""; chantSpeedMultiplier=Math.max(0.45,chantSpeedMultiplier*0.88); playSound(650,'sine',0.2); } } }
@@ -1014,10 +1168,10 @@ function updateStage4(){ players.forEach(p=>{ if(!p.alive||p.finished)return; le
 function renderStage4(){ ctx.fillStyle="#0f172a";ctx.fillRect(0,0,canvas.width,canvas.height); ctx.strokeStyle="#ff007f";ctx.lineWidth=6;ctx.strokeRect(200,180,360,360);ctx.beginPath();ctx.arc(900,360,140,0,Math.PI*2);ctx.stroke(); ctx.beginPath();ctx.moveTo(560,180);ctx.lineTo(900,220);ctx.lineTo(900,500);ctx.lineTo(560,540);ctx.closePath();ctx.stroke(); ctx.fillStyle="rgba(255,0,127,0.25)";ctx.beginPath();ctx.arc(1050,360,60,0,Math.PI*2);ctx.fill();ctx.stroke(); ctx.fillStyle="#fff";ctx.font="bold 14px 'Press Start 2P'";ctx.textAlign="center";ctx.fillText("ŞAMPİYONLUK!",canvas.width/2,60); players.forEach(p=>drawAnt(p.x,p.y,p.color,p.radius,0,!p.alive,p.name,p.avatar)); }
 function checkStageEnd(){ if(gameMode==='multi'&&!isHost)return; if(players.filter(p=>p.alive&&!p.finished).length===0) endStage(); }
 function endStage(){ if(timerInterval) clearInterval(timerInterval); if(currentStage<4) initStage(currentStage+1); else{ currentStage=5; showGameOver(); } }
-function showGameOver(){ isGameRunning=false; stopMusic(); const sorted=[...players].sort((a,b)=>b.score-a.score); const winner=sorted[0]; if(gameMode==='single'){ const humans=players.filter(p=>!p.isBot).sort((a,b)=>b.score-a.score); if(humans[0]&&humans[0].score===winner.score) addXp(100); } else if(winner.id===myProfile.id) addXp(100); document.getElementById('overlay-title').innerText="OYUN BİTTİ!"; document.getElementById('overlay-desc').innerHTML=`<div class="text-center"><span class="text-xl font-black text-yellow-400 block mb-2">🏆 ${winner.avatar||''} ${winner.name} (${winner.score}P)</span><p class="text-xs text-emerald-400 mb-2">+100 XP</p><div class="grid grid-cols-2 gap-1 text-left text-xs max-h-40 overflow-y-auto">${sorted.map((p,i)=>`<div class="p-1.5 rounded bg-slate-800/60 flex justify-between"><span style="color:${p.color}">#${i+1} ${p.name}</span><span class="font-mono">${p.score}</span></div>`).join('')}</div></div>`; document.getElementById('start-btn').innerText=gameMode==='multi'?"LOBİYE DÖN":"YENİDEN"; document.getElementById('game-overlay').classList.remove('hidden'); }
-function restartFromOverlay(){ document.getElementById('game-overlay').classList.add('hidden'); if(gameMode==='multi'){ isGameRunning=false; document.getElementById('game-area').classList.add('hidden'); document.getElementById('lobby-overlay').classList.remove('hidden'); Object.values(roomPlayers).forEach(p=>p.ready=false); updateReadyBtn(); renderLobbyPlayers(); } else { players.forEach(p=>{p.score=0;p.alive=true;}); isGameRunning=true; initStage(0); if(myProfile.musicOn) startMusic(); } }
+function showGameOver(){ isGameRunning=false; stopMusic(); hideJoysticks(); const sorted=[...players].sort((a,b)=>b.score-a.score); const winner=sorted[0]; if(gameMode==='single'){ const humans=players.filter(p=>!p.isBot).sort((a,b)=>b.score-a.score); if(humans[0]&&humans[0].score===winner.score) addXp(100); } else if(winner.id===myProfile.id) addXp(100); document.getElementById('overlay-title').innerText="OYUN BİTTİ!"; document.getElementById('overlay-desc').innerHTML=`<div class="text-center"><span class="text-xl font-black text-yellow-400 block mb-2">🏆 ${winner.avatar||''} ${winner.name} (${winner.score}P)</span><p class="text-xs text-emerald-400 mb-2">+100 XP</p><div class="grid grid-cols-2 gap-1 text-left text-xs max-h-40 overflow-y-auto">${sorted.map((p,i)=>`<div class="p-1.5 rounded bg-slate-800/60 flex justify-between"><span style="color:${p.color}">#${i+1} ${p.name}</span><span class="font-mono">${p.score}</span></div>`).join('')}</div></div>`; document.getElementById('start-btn').innerText=gameMode==='multi'?"LOBİYE DÖN":"YENİDEN"; document.getElementById('game-overlay').classList.remove('hidden'); }
+function restartFromOverlay(){ document.getElementById('game-overlay').classList.add('hidden'); if(gameMode==='multi'){ isGameRunning=false; document.getElementById('game-area').classList.add('hidden'); document.getElementById('lobby-overlay').classList.remove('hidden'); Object.values(roomPlayers).forEach(p=>p.ready=false); updateReadyBtn(); renderLobbyPlayers(); } else { players.forEach(p=>{p.score=0;p.alive=true;}); isGameRunning=true; initStage(0); const humanCount=players.filter(p=>!p.isBot).length; showJoysticks(myProfile.controlMode==='mobile'?humanCount:0); if(myProfile.musicOn) startMusic(); } }
 function update(){ if(!isGameRunning)return; if(gameMode==='multi'&&!isHost){ sendMyInput(); const local=players.find(p=>p.isLocal); if(local&&local.alive&&!local.finished&&currentStage!==2&&currentStage!==3){ const speed=currentStage===0?3.2:(currentStage===1?2.8:3.5); let dx=0,dy=0; if(isKeyPressed(local.controls.left))dx-=speed; if(isKeyPressed(local.controls.right))dx+=speed; if(isKeyPressed(local.controls.up))dy-=speed; if(isKeyPressed(local.controls.down))dy+=speed; local.x+=dx*0.5; local.y+=dy*0.5; local.x=Math.max(30,Math.min(1240,local.x)); local.y=Math.max(50,Math.min(670,local.y)); } return; } if(currentStage===0) updateStage0(); else if(currentStage===1) updateStage1(); else if(currentStage===2) updateStage2(); else if(currentStage===3) updateStage3(); else if(currentStage===4) updateStage4(); if(gameMode==='multi'&&isHost){ broadcastState(); updateMultiScores(); } }
-function gameLoop(){ update(); if(currentStage===0) renderStage0(); else if(currentStage===1) renderStage1(); else if(currentStage===2) renderStage2(); else if(currentStage===3) renderStage3(); else if(currentStage===4) renderStage4(); else if(currentStage===5){ ctx.fillStyle="#020617"; ctx.fillRect(0,0,canvas.width,canvas.height); } if(gameMode==='single') players.filter(p=>!p.isBot).forEach((p,i)=>{ const el=document.getElementById('p'+i+'-score'); if(el) el.textContent=p.score; }); requestAnimationFrame(gameLoop); }
+function gameLoop(){ update(); clearJoyJust(); if(currentStage===0) renderStage0(); else if(currentStage===1) renderStage1(); else if(currentStage===2) renderStage2(); else if(currentStage===3) renderStage3(); else if(currentStage===4) renderStage4(); else if(currentStage===5){ ctx.fillStyle="#020617"; ctx.fillRect(0,0,canvas.width,canvas.height); } if(gameMode==='single') players.filter(p=>!p.isBot).forEach((p,i)=>{ const el=document.getElementById('p'+i+'-score'); if(el) el.textContent=p.score; }); requestAnimationFrame(gameLoop); }
 
 ['chat-input','ingame-chat-input','dm-input'].forEach(id=>{
   document.addEventListener('DOMContentLoaded',()=>{ const el=document.getElementById(id); if(!el)return; el.addEventListener('keydown',e=>{ if(e.key==='Enter'){ e.preventDefault(); if(id==='chat-input') sendChat(); else if(id==='ingame-chat-input') sendIngameChat(); else sendDm(); } }); });
